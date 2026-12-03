@@ -1,6 +1,7 @@
 services:
   - type: web
     name: cohortseat-backend
+    plan: free
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
