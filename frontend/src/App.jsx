@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, clearStoredAuth, getStoredAuth, setStoredAuth } from './api';
 import AuthPanel from './components/AuthPanel';
@@ -29,10 +30,16 @@ export default function App() {
 
   const token = auth?.token || null;
 
+  // Save a stable key for a new hold
   const rememberIdempotencyKey = useCallback((holdId) => {
     setIdempotencyKeys((prev) => {
       if (prev[holdId]) return prev;
-      const next = { ...prev, [holdId]: crypto.randomUUID() };
+
+      const next = {
+        ...prev,
+        [holdId]: crypto.randomUUID(),
+      };
+
       sessionStorage.setItem(IDEM_STORAGE_KEY, JSON.stringify(next));
       return next;
     });
@@ -47,20 +54,48 @@ export default function App() {
     return false;
   }, []);
 
+  // Refresh workshops, holds and bookings
   const refreshData = useCallback(async () => {
     if (!token) return;
+
     try {
-      const [evList, mine] = await Promise.all([api.listEvents(token), api.myBookings(token)]);
+      const [evList, mine] = await Promise.all([
+        api.listEvents(token),
+        api.myBookings(token),
+      ]);
+
       setEvents(evList);
       setMyHolds(mine.holds);
       setMyBookings(mine.bookings);
 
-      // Ensure active holds already have a stable client-side idempotency key
-      mine.holds.forEach((h) => {
-        if (h.status === 'ACTIVE') {
-          rememberIdempotencyKey(h.id);
+      // Backend booking key is the original authoritative key.
+      // Reuse it for already-confirmed holds.
+      const bookingKeys = {};
+
+      mine.bookings.forEach((booking) => {
+        if (booking.holdId && booking.idempotencyKey) {
+          bookingKeys[booking.holdId] = booking.idempotencyKey;
         }
       });
+
+      setIdempotencyKeys((prev) => {
+        const next = { ...prev, ...bookingKeys };
+
+        sessionStorage.setItem(
+          IDEM_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+
+        return next;
+      });
+
+      // Create keys only for active holds that don't have one
+      mine.holds.forEach((hold) => {
+        if (hold.status === 'ACTIVE' && !bookingKeys[hold.id]) {
+          rememberIdempotencyKey(hold.id);
+        }
+      });
+
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -74,11 +109,18 @@ export default function App() {
     }
   }, [token, refreshData]);
 
-  // Live 1-second clock for TTL countdowns + 5-second background sync
+  // Live clock and automatic background refresh
   useEffect(() => {
     if (!token) return;
-    const clockTimer = setInterval(() => setNowMs(Date.now()), 1000);
-    const pollTimer = setInterval(() => refreshData(), 5000);
+
+    const clockTimer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+
+    const pollTimer = setInterval(() => {
+      refreshData();
+    }, 5000);
+
     return () => {
       clearInterval(clockTimer);
       clearInterval(pollTimer);
@@ -103,14 +145,18 @@ export default function App() {
   async function handlePlaceHold(eventId, seats) {
     setBusyEventId(eventId);
     setBanner(null);
+
     try {
       const hold = await api.placeHold(token, eventId, seats);
+
       rememberIdempotencyKey(hold.id);
       await refreshData();
+
       setBanner({
         type: 'info',
         text: `Hold #${hold.id} placed for ${hold.seats} seat(s) on "${hold.eventName}". Confirm before TTL expires.`,
       });
+
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -120,24 +166,46 @@ export default function App() {
     }
   }
 
+  // Confirm or safely retry using the original idempotency key
   async function handleConfirmHold(holdId) {
     setBusyActionId(`confirm-${holdId}`);
     setBanner(null);
-    const key = idempotencyKeys[holdId] || crypto.randomUUID();
-    if (!idempotencyKeys[holdId]) {
+
+    const existingBooking = myBookings.find(
+      (booking) =>
+        Number(booking.holdId) === Number(holdId) &&
+        booking.idempotencyKey
+    );
+
+    const key =
+      existingBooking?.idempotencyKey ||
+      idempotencyKeys[holdId] ||
+      crypto.randomUUID();
+
+    // Save key if this is a new confirmation
+    if (!existingBooking && !idempotencyKeys[holdId]) {
       setIdempotencyKeys((prev) => {
         const next = { ...prev, [holdId]: key };
-        sessionStorage.setItem(IDEM_STORAGE_KEY, JSON.stringify(next));
+
+        sessionStorage.setItem(
+          IDEM_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+
         return next;
       });
     }
+
     try {
       const booking = await api.confirmHold(token, holdId, key);
+
       await refreshData();
+
       setBanner({
         type: 'success',
-        text: `Booking #${booking.id} confirmed (${booking.seats} seat(s) on "${booking.eventName}") with Idempotency-Key ${booking.idempotencyKey}.`,
+        text: `Booking #${booking.id} confirmed with Idempotency-Key ${key}.`,
       });
+
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -151,13 +219,17 @@ export default function App() {
   async function handleCancelHold(holdId) {
     setBusyActionId(`cancel-hold-${holdId}`);
     setBanner(null);
+
     try {
       const hold = await api.cancelHold(token, holdId);
+
       await refreshData();
+
       setBanner({
         type: 'info',
         text: `Hold #${hold.id} cancelled. ${hold.seats} seat(s) returned to inventory.`,
       });
+
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -170,13 +242,17 @@ export default function App() {
   async function handleCancelBooking(bookingId) {
     setBusyActionId(`cancel-booking-${bookingId}`);
     setBanner(null);
+
     try {
       const booking = await api.cancelBooking(token, bookingId);
+
       await refreshData();
+
       setBanner({
         type: 'info',
         text: `Booking #${booking.id} cancelled. ${booking.seats} seat(s) returned to inventory.`,
       });
+
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -196,15 +272,38 @@ export default function App() {
     );
   }
 
-  const activeHoldCount = myHolds.filter((h) => h.status === 'ACTIVE').length;
-  const confirmedCount = myBookings.filter((b) => b.status === 'CONFIRMED').length;
+  const activeHoldCount = myHolds.filter(
+    (h) => h.status === 'ACTIVE'
+  ).length;
 
-  // Find the most recent active hold to show a quick-confirm sticky bar on any tab
+  const confirmedCount = myBookings.filter(
+    (b) => b.status === 'CONFIRMED'
+  ).length;
+
+  // Use original backend keys when displaying confirmed holds
+  const displayIdempotencyKeys = { ...idempotencyKeys };
+
+  myBookings.forEach((booking) => {
+    if (booking.holdId && booking.idempotencyKey) {
+      displayIdempotencyKeys[booking.holdId] =
+        booking.idempotencyKey;
+    }
+  });
+
+  // Find latest active hold
   const activeHold = myHolds.find(
-    (h) => h.status === 'ACTIVE' && new Date(h.expiresAt).getTime() > nowMs
+    (h) =>
+      h.status === 'ACTIVE' &&
+      new Date(h.expiresAt).getTime() > nowMs
   );
+
   const activeHoldRemainingSec = activeHold
-    ? Math.max(0, Math.floor((new Date(activeHold.expiresAt).getTime() - nowMs) / 1000))
+    ? Math.max(
+        0,
+        Math.floor(
+          (new Date(activeHold.expiresAt).getTime() - nowMs) / 1000
+        )
+      )
     : 0;
 
   return (
@@ -224,6 +323,7 @@ export default function App() {
             >
               Workshops ({events.length})
             </button>
+
             <button
               type="button"
               className={`tab-btn ${tab === 'create' ? 'active' : ''}`}
@@ -231,6 +331,7 @@ export default function App() {
             >
               Host Workshop
             </button>
+
             <button
               type="button"
               className={`tab-btn ${tab === 'bookings' ? 'active' : ''}`}
@@ -242,7 +343,11 @@ export default function App() {
 
           <div className="user-bar">
             <span>{auth.user.name}</span>
-            <button type="button" className="btn btn-secondary" onClick={handleLogout}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleLogout}
+            >
               Log Out
             </button>
           </div>
@@ -265,15 +370,25 @@ export default function App() {
         )}
 
         {activeHold && tab !== 'bookings' && (
-          <div className="alert alert-info" style={{ flexWrap: 'wrap' }}>
+          <div
+            className="alert alert-info"
+            style={{ flexWrap: 'wrap' }}
+          >
             <div>
-              <strong>Active Hold #{activeHold.id}:</strong> {activeHold.seats} seat(s) on{' '}
+              <strong>Active Hold #{activeHold.id}:</strong>{' '}
+              {activeHold.seats} seat(s) on{' '}
               <strong>{activeHold.eventName}</strong> &middot; expires in{' '}
               <strong>
-                {String(Math.floor(activeHoldRemainingSec / 60)).padStart(2, '0')}:
-                {String(activeHoldRemainingSec % 60).padStart(2, '0')}
+                {String(
+                  Math.floor(activeHoldRemainingSec / 60)
+                ).padStart(2, '0')}
+                :
+                {String(
+                  activeHoldRemainingSec % 60
+                ).padStart(2, '0')}
               </strong>
             </div>
+
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
@@ -281,8 +396,11 @@ export default function App() {
                 disabled={busyActionId === `confirm-${activeHold.id}`}
                 onClick={() => handleConfirmHold(activeHold.id)}
               >
-                {busyActionId === `confirm-${activeHold.id}` ? 'Confirming...' : 'Confirm Now'}
+                {busyActionId === `confirm-${activeHold.id}`
+                  ? 'Confirming...'
+                  : 'Confirm Now'}
               </button>
+
               <button
                 type="button"
                 className="btn btn-danger"
@@ -311,6 +429,7 @@ export default function App() {
             onCreated={async (created) => {
               await refreshData();
               setTab('workshops');
+
               setBanner({
                 type: 'success',
                 text: `Workshop "${created.name}" created with ${created.capacity} seats.`,
@@ -324,7 +443,7 @@ export default function App() {
             holds={myHolds}
             bookings={myBookings}
             nowMs={nowMs}
-            idempotencyKeys={idempotencyKeys}
+            idempotencyKeys={displayIdempotencyKeys}
             busyActionId={busyActionId}
             onConfirmHold={handleConfirmHold}
             onCancelHold={handleCancelHold}
