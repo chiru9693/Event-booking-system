@@ -26,11 +26,11 @@ export default function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busyEventId, setBusyEventId] = useState(null);
   const [busyActionId, setBusyActionId] = useState(null);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [banner, setBanner] = useState(null);
 
   const token = auth?.token || null;
 
-  // Save a stable key for a new hold
   const rememberIdempotencyKey = useCallback((holdId) => {
     setIdempotencyKeys((prev) => {
       if (prev[holdId]) return prev;
@@ -56,7 +56,7 @@ export default function App() {
 
   // Refresh workshops, holds and bookings
   const refreshData = useCallback(async () => {
-    if (!token) return;
+    if (!token) return false;
 
     try {
       const [evList, mine] = await Promise.all([
@@ -68,8 +68,7 @@ export default function App() {
       setMyHolds(mine.holds);
       setMyBookings(mine.bookings);
 
-      // Backend booking key is the original authoritative key.
-      // Reuse it for already-confirmed holds.
+      // Keep original backend idempotency keys
       const bookingKeys = {};
 
       mine.bookings.forEach((booking) => {
@@ -80,28 +79,46 @@ export default function App() {
 
       setIdempotencyKeys((prev) => {
         const next = { ...prev, ...bookingKeys };
-
-        sessionStorage.setItem(
-          IDEM_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-
+        sessionStorage.setItem(IDEM_STORAGE_KEY, JSON.stringify(next));
         return next;
       });
 
-      // Create keys only for active holds that don't have one
+      // Generate keys only for active holds without a booking
       mine.holds.forEach((hold) => {
         if (hold.status === 'ACTIVE' && !bookingKeys[hold.id]) {
           rememberIdempotencyKey(hold.id);
         }
       });
 
+      return true;
     } catch (err) {
       if (!handleAuthError(err)) {
-        setBanner({ type: 'error', text: err.message });
+        setBanner({ type: 'error', text: err.message || 'Unable to refresh data.' });
       }
+      return false;
     }
   }, [token, handleAuthError, rememberIdempotencyKey]);
+
+  // Manual refresh with visible feedback
+  const handleManualRefresh = async () => {
+    if (manualRefreshing) return;
+
+    setManualRefreshing(true);
+    setBanner(null);
+
+    try {
+      const success = await refreshData();
+
+      if (success) {
+        setBanner({
+          type: 'success',
+          text: 'Data refreshed successfully!',
+        });
+      }
+    } finally {
+      setManualRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     if (token) {
@@ -156,7 +173,6 @@ export default function App() {
         type: 'info',
         text: `Hold #${hold.id} placed for ${hold.seats} seat(s) on "${hold.eventName}". Confirm before TTL expires.`,
       });
-
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -166,7 +182,7 @@ export default function App() {
     }
   }
 
-  // Confirm or safely retry using the original idempotency key
+  // Confirm or retry with the original idempotency key
   async function handleConfirmHold(holdId) {
     setBusyActionId(`confirm-${holdId}`);
     setBanner(null);
@@ -182,30 +198,22 @@ export default function App() {
       idempotencyKeys[holdId] ||
       crypto.randomUUID();
 
-    // Save key if this is a new confirmation
     if (!existingBooking && !idempotencyKeys[holdId]) {
       setIdempotencyKeys((prev) => {
         const next = { ...prev, [holdId]: key };
-
-        sessionStorage.setItem(
-          IDEM_STORAGE_KEY,
-          JSON.stringify(next)
-        );
-
+        sessionStorage.setItem(IDEM_STORAGE_KEY, JSON.stringify(next));
         return next;
       });
     }
 
     try {
       const booking = await api.confirmHold(token, holdId, key);
-
       await refreshData();
 
       setBanner({
         type: 'success',
         text: `Booking #${booking.id} confirmed with Idempotency-Key ${key}.`,
       });
-
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -222,14 +230,12 @@ export default function App() {
 
     try {
       const hold = await api.cancelHold(token, holdId);
-
       await refreshData();
 
       setBanner({
         type: 'info',
         text: `Hold #${hold.id} cancelled. ${hold.seats} seat(s) returned to inventory.`,
       });
-
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -245,14 +251,12 @@ export default function App() {
 
     try {
       const booking = await api.cancelBooking(token, bookingId);
-
       await refreshData();
 
       setBanner({
         type: 'info',
         text: `Booking #${booking.id} cancelled. ${booking.seats} seat(s) returned to inventory.`,
       });
-
     } catch (err) {
       if (!handleAuthError(err)) {
         setBanner({ type: 'error', text: err.message });
@@ -280,17 +284,14 @@ export default function App() {
     (b) => b.status === 'CONFIRMED'
   ).length;
 
-  // Use original backend keys when displaying confirmed holds
   const displayIdempotencyKeys = { ...idempotencyKeys };
 
   myBookings.forEach((booking) => {
     if (booking.holdId && booking.idempotencyKey) {
-      displayIdempotencyKeys[booking.holdId] =
-        booking.idempotencyKey;
+      displayIdempotencyKeys[booking.holdId] = booking.idempotencyKey;
     }
   });
 
-  // Find latest active hold
   const activeHold = myHolds.find(
     (h) =>
       h.status === 'ACTIVE' &&
@@ -370,22 +371,15 @@ export default function App() {
         )}
 
         {activeHold && tab !== 'bookings' && (
-          <div
-            className="alert alert-info"
-            style={{ flexWrap: 'wrap' }}
-          >
+          <div className="alert alert-info" style={{ flexWrap: 'wrap' }}>
             <div>
               <strong>Active Hold #{activeHold.id}:</strong>{' '}
               {activeHold.seats} seat(s) on{' '}
               <strong>{activeHold.eventName}</strong> &middot; expires in{' '}
               <strong>
-                {String(
-                  Math.floor(activeHoldRemainingSec / 60)
-                ).padStart(2, '0')}
+                {String(Math.floor(activeHoldRemainingSec / 60)).padStart(2, '0')}
                 :
-                {String(
-                  activeHoldRemainingSec % 60
-                ).padStart(2, '0')}
+                {String(activeHoldRemainingSec % 60).padStart(2, '0')}
               </strong>
             </div>
 
@@ -418,7 +412,8 @@ export default function App() {
             token={token}
             events={events}
             onPlaceHold={handlePlaceHold}
-            onRefresh={refreshData}
+            onRefresh={handleManualRefresh}
+            refreshing={manualRefreshing}
             busyEventId={busyEventId}
           />
         )}
@@ -448,7 +443,8 @@ export default function App() {
             onConfirmHold={handleConfirmHold}
             onCancelHold={handleCancelHold}
             onCancelBooking={handleCancelBooking}
-            onRefresh={refreshData}
+            onRefresh={handleManualRefresh}
+            refreshing={manualRefreshing}
           />
         )}
       </main>

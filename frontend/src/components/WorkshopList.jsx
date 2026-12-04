@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { api } from '../api';
 
@@ -7,6 +8,7 @@ export default function WorkshopList({
   onPlaceHold,
   onRefresh,
   busyEventId,
+  refreshing,
 }) {
   const [seatInputs, setSeatInputs] = useState({});
   const [ledgers, setLedgers] = useState({});
@@ -18,9 +20,12 @@ export default function WorkshopList({
 
   async function handleInspectLedger(eventId) {
     setLedgerLoadingId(eventId);
+
     try {
       const data = await api.reconcileEvent(token, eventId);
       setLedgers((prev) => ({ ...prev, [eventId]: data }));
+    } catch (err) {
+      console.error('Audit failed:', err);
     } finally {
       setLedgerLoadingId(null);
     }
@@ -35,8 +40,14 @@ export default function WorkshopList({
             Live seat inventory across confirmed bookings and active temporary holds.
           </p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={onRefresh}>
-          Refresh Availability
+
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={onRefresh}
+          disabled={refreshing}
+        >
+          {refreshing ? 'Refreshing...' : 'Refresh Availability'}
         </button>
       </div>
 
@@ -49,15 +60,22 @@ export default function WorkshopList({
       ) : (
         <div className="grid-cards">
           {events.map((ev) => {
-            const confirmedPct = ev.capacity > 0 ? (ev.confirmedBookings / ev.capacity) * 100 : 0;
-            const heldPct = ev.capacity > 0 ? (ev.activeHolds / ev.capacity) * 100 : 0;
+            const confirmedPct =
+              ev.capacity > 0 ? (ev.confirmedBookings / ev.capacity) * 100 : 0;
+
+            const heldPct =
+              ev.capacity > 0 ? (ev.activeHolds / ev.capacity) * 100 : 0;
+
             const ledger = ledgers[ev.id];
             const seatValue = getSeatCount(ev.id);
 
             return (
               <div className="card" key={ev.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                  <h3 style={{ margin: '0 0 0.25rem', fontSize: '1.08rem' }}>{ev.name}</h3>
+                  <h3 style={{ margin: '0 0 0.25rem', fontSize: '1.08rem' }}>
+                    {ev.name}
+                  </h3>
+
                   <span className={`pill ${ev.available > 0 ? 'pill-confirmed' : 'pill-cancelled'}`}>
                     {ev.available > 0 ? `${ev.available} left` : 'Full'}
                   </span>
@@ -70,15 +88,21 @@ export default function WorkshopList({
                 )}
 
                 <div className="muted" style={{ fontSize: '0.82rem', marginBottom: '0.5rem' }}>
-                  {ev.instructor && <span>Instructor: <strong>{ev.instructor}</strong> &middot; </span>}
+                  {ev.instructor && (
+                    <span>Instructor: <strong>{ev.instructor}</strong> &middot; </span>
+                  )}
                   {ev.location && <span>{ev.location} &middot; </span>}
                   <span>Hosted by {ev.organizerName}</span>
+
                   {ev.scheduledAt && (
                     <div>Starts: {new Date(ev.scheduledAt).toLocaleString()}</div>
                   )}
                 </div>
 
-                <div className="seat-meter" title={`Confirmed: ${ev.confirmedBookings}, Held: ${ev.activeHolds}, Available: ${ev.available}`}>
+                <div
+                  className="seat-meter"
+                  title={`Confirmed: ${ev.confirmedBookings}, Held: ${ev.activeHolds}, Available: ${ev.available}`}
+                >
                   <div className="meter-confirmed" style={{ width: `${confirmedPct}%` }} />
                   <div className="meter-held" style={{ width: `${heldPct}%` }} />
                 </div>
@@ -104,6 +128,7 @@ export default function WorkshopList({
                       }))
                     }
                   />
+
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -113,6 +138,7 @@ export default function WorkshopList({
                   >
                     {busyEventId === ev.id ? 'Holding...' : 'Place 2-Min Hold'}
                   </button>
+
                   <button
                     type="button"
                     className="btn btn-secondary"

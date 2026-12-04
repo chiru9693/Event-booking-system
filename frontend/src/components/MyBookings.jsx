@@ -1,9 +1,15 @@
+
 import React from 'react';
 
 function formatRemaining(expiresAtIso, nowMs) {
-  const diffSec = Math.max(0, Math.floor((new Date(expiresAtIso).getTime() - nowMs) / 1000));
+  const diffSec = Math.max(
+    0,
+    Math.floor((new Date(expiresAtIso).getTime() - nowMs) / 1000)
+  );
+
   const mins = String(Math.floor(diffSec / 60)).padStart(2, '0');
   const secs = String(diffSec % 60).padStart(2, '0');
+
   return { diffSec, label: `${mins}:${secs}` };
 }
 
@@ -17,6 +23,7 @@ export default function MyBookings({
   onCancelHold,
   onCancelBooking,
   onRefresh,
+  refreshing,
 }) {
   return (
     <div>
@@ -27,15 +34,26 @@ export default function MyBookings({
             Confirm active holds before their TTL expires, retry confirms safely with the same idempotency key, or cancel to release seats.
           </p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={onRefresh}>
-          Refresh
+
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={onRefresh}
+          disabled={refreshing}
+        >
+          {refreshing ? 'Refreshing...' : 'Refresh'}
         </button>
       </div>
 
-      <h3 style={{ margin: '1rem 0 0.6rem' }}>Seat Holds ({holds.length})</h3>
+      <h3 style={{ margin: '1rem 0 0.6rem' }}>
+        Seat Holds ({holds.length})
+      </h3>
+
       {holds.length === 0 ? (
         <div className="card" style={{ marginBottom: '1.5rem' }}>
-          <p className="muted" style={{ margin: 0 }}>You have not placed any holds yet.</p>
+          <p className="muted" style={{ margin: 0 }}>
+            You have not placed any holds yet.
+          </p>
         </div>
       ) : (
         <div className="grid-cards" style={{ marginBottom: '1.75rem' }}>
@@ -48,7 +66,9 @@ export default function MyBookings({
               <div className="card" key={h.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                   <strong>{h.eventName}</strong>
-                  <span className={`pill pill-${h.status.toLowerCase()}`}>{h.status}</span>
+                  <span className={`pill pill-${h.status.toLowerCase()}`}>
+                    {h.status}
+                  </span>
                 </div>
 
                 <div className="muted" style={{ marginTop: '0.45rem' }}>
@@ -78,6 +98,7 @@ export default function MyBookings({
                       >
                         {busyActionId === `confirm-${h.id}` ? 'Confirming...' : 'Confirm Booking'}
                       </button>
+
                       <button
                         type="button"
                         className="btn btn-danger"
@@ -88,6 +109,7 @@ export default function MyBookings({
                       </button>
                     </>
                   )}
+
                   {h.status === 'CONFIRMED' && idemKey && (
                     <button
                       type="button"
@@ -96,7 +118,9 @@ export default function MyBookings({
                       onClick={() => onConfirmHold(h.id)}
                       title="Tests G3 idempotency by replaying the exact same Idempotency-Key"
                     >
-                      Retry Confirm (Same Key)
+                      {busyActionId === `confirm-${h.id}`
+                        ? 'Retrying...'
+                        : 'Retry Confirm (Same Key)'}
                     </button>
                   )}
                 </div>
@@ -106,10 +130,15 @@ export default function MyBookings({
         </div>
       )}
 
-      <h3 style={{ margin: '1rem 0 0.6rem' }}>Bookings ({bookings.length})</h3>
+      <h3 style={{ margin: '1rem 0 0.6rem' }}>
+        Bookings ({bookings.length})
+      </h3>
+
       {bookings.length === 0 ? (
         <div className="card">
-          <p className="muted" style={{ margin: 0 }}>No confirmed bookings yet.</p>
+          <p className="muted" style={{ margin: 0 }}>
+            No confirmed bookings yet.
+          </p>
         </div>
       ) : (
         <div className="grid-cards">
@@ -117,15 +146,19 @@ export default function MyBookings({
             <div className="card" key={b.id}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                 <strong>{b.eventName}</strong>
-                <span className={`pill pill-${b.status.toLowerCase()}`}>{b.status}</span>
+                <span className={`pill pill-${b.status.toLowerCase()}`}>
+                  {b.status}
+                </span>
               </div>
 
               <div className="muted" style={{ marginTop: '0.45rem' }}>
                 Booking #{b.id} (from Hold #{b.holdId}) &middot; <strong>{b.seats}</strong> seat(s)
               </div>
+
               <div className="muted" style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
                 Confirmed: {new Date(b.confirmedAt).toLocaleString()}
               </div>
+
               {b.cancelledAt && (
                 <div className="muted" style={{ fontSize: '0.82rem' }}>
                   Cancelled: {new Date(b.cancelledAt).toLocaleString()}
@@ -144,7 +177,9 @@ export default function MyBookings({
                     disabled={busyActionId === `cancel-booking-${b.id}`}
                     onClick={() => onCancelBooking(b.id)}
                   >
-                    {busyActionId === `cancel-booking-${b.id}` ? 'Cancelling...' : 'Cancel Booking'}
+                    {busyActionId === `cancel-booking-${b.id}`
+                      ? 'Cancelling...'
+                      : 'Cancel Booking'}
                   </button>
                 </div>
               )}
