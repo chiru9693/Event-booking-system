@@ -1,5 +1,8 @@
 
-const RAW_BASE = import.meta.env?.VITE_API_BASE_URL || '';
+const RAW_BASE =
+  import.meta.env?.VITE_API_BASE_URL ||
+  'https://cohortseat-backend-7rlu.onrender.com';
+
 const API_BASE = RAW_BASE.replace(/\/+$/, '');
 
 const TOKEN_KEY = 'cohortseat_token';
