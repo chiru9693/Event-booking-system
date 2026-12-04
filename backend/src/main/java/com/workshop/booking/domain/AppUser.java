@@ -1,3 +1,4 @@
+
 package com.workshop.booking.domain;
 
 import jakarta.persistence.*;
@@ -53,5 +54,10 @@ public class AppUser {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    // Update password after successful password reset
+    public void updatePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 }

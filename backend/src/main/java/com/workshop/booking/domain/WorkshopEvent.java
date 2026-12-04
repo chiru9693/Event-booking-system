@@ -1,3 +1,4 @@
+
 package com.workshop.booking.domain;
 
 import jakarta.persistence.*;
@@ -50,9 +51,9 @@ public class WorkshopEvent {
     protected WorkshopEvent() {
     }
 
-    public WorkshopEvent(Long organizerId, String organizerName, String name, String description,
-                         String instructor, String location, Instant scheduledAt,
-                         int capacity, Instant createdAt) {
+    public WorkshopEvent(Long organizerId, String organizerName, String name,
+                         String description, String instructor, String location,
+                         Instant scheduledAt, int capacity, Instant createdAt) {
         this.organizerId = organizerId;
         this.organizerName = organizerName;
         this.name = name;
@@ -104,6 +105,15 @@ public class WorkshopEvent {
 
     public int getCapacity() {
         return capacity;
+    }
+
+    public void setCapacity(int capacity) {
+        if (capacity < 1 || capacity < heldSeats + confirmedSeats) {
+            throw new IllegalArgumentException(
+                "Capacity cannot be less than occupied seats."
+            );
+        }
+        this.capacity = capacity;
     }
 
     public int getHeldSeats() {

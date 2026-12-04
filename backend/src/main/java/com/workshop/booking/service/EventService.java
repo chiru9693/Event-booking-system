@@ -1,3 +1,4 @@
+
 package com.workshop.booking.service;
 
 import com.workshop.booking.domain.WorkshopEvent;
@@ -51,6 +52,24 @@ public class EventService {
         return toResponse(saved);
     }
 
+    @Transactional
+    public EventResponse updateWorkshopCapacity(
+            AuthenticatedUser organizer, String name, int capacity) {
+
+        WorkshopEvent event = eventRepository
+                .findFirstByNameAndOrganizerIdOrderByCreatedAtDesc(
+                        name, organizer.id()
+                )
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "EVENT_NOT_FOUND",
+                        "Workshop not found."
+                ));
+
+        event.setCapacity(capacity);
+        return toResponse(eventRepository.save(event));
+    }
+
     public List<EventResponse> listEvents() {
         holdExpiryService.expireAllExpiredHolds();
         return eventRepository.findAllByOrderByCreatedAtDesc().stream()
@@ -61,14 +80,16 @@ public class EventService {
     public EventResponse getEvent(Long eventId) {
         holdExpiryService.expireForEvent(eventId);
         WorkshopEvent event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "Workshop event not found."));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+                        "EVENT_NOT_FOUND", "Workshop event not found."));
         return toResponse(event);
     }
 
     @Transactional
     public ReconcileResponse reconcileEvent(Long eventId) {
         WorkshopEvent event = eventRepository.findByIdForUpdate(eventId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "Workshop event not found."));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+                        "EVENT_NOT_FOUND", "Workshop event not found."));
         holdExpiryService.expireForAlreadyLockedEvent(eventId, Instant.now());
 
         WorkshopEvent fresh = eventRepository.findById(eventId).orElse(event);
@@ -82,33 +103,20 @@ public class EventService {
                 && available >= 0;
 
         return new ReconcileResponse(
-                fresh.getId(),
-                fresh.getName(),
-                fresh.getCapacity(),
-                fresh.getHeldSeats(),
-                sumActiveHolds,
-                fresh.getConfirmedSeats(),
-                sumConfirmedBookings,
-                available,
-                reconciled
+                fresh.getId(), fresh.getName(), fresh.getCapacity(),
+                fresh.getHeldSeats(), sumActiveHolds,
+                fresh.getConfirmedSeats(), sumConfirmedBookings,
+                available, reconciled
         );
     }
 
     public EventResponse toResponse(WorkshopEvent e) {
         return new EventResponse(
-                e.getId(),
-                e.getName(),
-                e.getDescription(),
-                e.getInstructor(),
-                e.getLocation(),
-                e.getScheduledAt(),
-                e.getOrganizerId(),
-                e.getOrganizerName(),
-                e.getCapacity(),
-                e.getHeldSeats(),
-                e.getConfirmedSeats(),
-                e.getAvailableSeats(),
-                e.getCreatedAt()
+                e.getId(), e.getName(), e.getDescription(),
+                e.getInstructor(), e.getLocation(), e.getScheduledAt(),
+                e.getOrganizerId(), e.getOrganizerName(), e.getCapacity(),
+                e.getHeldSeats(), e.getConfirmedSeats(),
+                e.getAvailableSeats(), e.getCreatedAt()
         );
     }
 

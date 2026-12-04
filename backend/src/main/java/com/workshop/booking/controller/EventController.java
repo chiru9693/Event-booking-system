@@ -1,3 +1,4 @@
+
 package com.workshop.booking.controller;
 
 import com.workshop.booking.dto.EventDtos.CreateEventRequest;
@@ -24,9 +25,11 @@ public class EventController {
     }
 
     @PostMapping
-    public ResponseEntity<EventResponse> createEvent(@AuthenticationPrincipal AuthenticatedUser user,
-                                                     @Valid @RequestBody CreateEventRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(eventService.createEvent(user, request));
+    public ResponseEntity<EventResponse> createEvent(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody CreateEventRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(eventService.createEvent(user, request));
     }
 
     @GetMapping
@@ -42,5 +45,15 @@ public class EventController {
     @GetMapping("/{eventId}/reconcile")
     public ResponseEntity<ReconcileResponse> reconcile(@PathVariable Long eventId) {
         return ResponseEntity.ok(eventService.reconcileEvent(eventId));
+    }
+
+    @PatchMapping("/capacity")
+    public ResponseEntity<EventResponse> updateCapacity(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam String name,
+            @RequestParam int capacity) {
+        return ResponseEntity.ok(
+                eventService.updateWorkshopCapacity(user, name, capacity)
+        );
     }
 }

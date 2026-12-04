@@ -1,3 +1,4 @@
+
 package com.workshop.booking.repository;
 
 import com.workshop.booking.domain.WorkshopEvent;
@@ -14,6 +15,10 @@ import java.util.Optional;
 public interface EventRepository extends JpaRepository<WorkshopEvent, Long> {
 
     List<WorkshopEvent> findAllByOrderByCreatedAtDesc();
+
+    Optional<WorkshopEvent> findFirstByNameAndOrganizerIdOrderByCreatedAtDesc(
+            String name, Long organizerId
+    );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM WorkshopEvent e WHERE e.id = :eventId")

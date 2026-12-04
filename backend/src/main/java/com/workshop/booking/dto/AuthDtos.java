@@ -1,3 +1,4 @@
+
 package com.workshop.booking.dto;
 
 import jakarta.validation.constraints.Email;
@@ -11,7 +12,7 @@ public final class AuthDtos {
 
     public record RegisterRequest(
             @NotBlank(message = "Name is required")
-            @Size(min = 2, max = 120, message = "Name must be between 2 and 120 characters")
+            @Size(min = 2, max = 120)
             String name,
 
             @NotBlank(message = "Email is required")
@@ -20,10 +21,9 @@ public final class AuthDtos {
             String email,
 
             @NotBlank(message = "Password is required")
-            @Size(min = 6, max = 100, message = "Password must be at least 6 characters")
+            @Size(min = 6, max = 100)
             String password
-    ) {
-    }
+    ) {}
 
     public record LoginRequest(
             @NotBlank(message = "Email is required")
@@ -32,12 +32,25 @@ public final class AuthDtos {
 
             @NotBlank(message = "Password is required")
             String password
-    ) {
-    }
+    ) {}
 
-    public record UserSummary(Long id, String name, String email) {
-    }
+    public record ForgotPasswordRequest(
+            @NotBlank(message = "Email is required")
+            @Email(message = "Must be a valid email address")
+            String email
+    ) {}
 
-    public record AuthResponse(String token, UserSummary user) {
-    }
+    public record ResetPasswordRequest(
+            @NotBlank(message = "Reset token is required")
+            String token,
+
+            @NotBlank(message = "New password is required")
+            @Size(min = 6, max = 100,
+                  message = "Password must be at least 6 characters")
+            String newPassword
+    ) {}
+
+    public record UserSummary(Long id, String name, String email) {}
+
+    public record AuthResponse(String token, UserSummary user) {}
 }
